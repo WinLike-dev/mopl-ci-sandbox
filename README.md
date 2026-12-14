@@ -41,3 +41,5 @@ docker compose up -d
 - **ë¸Œëœì¹˜ ì „ëµ**: `feat|fix|refactor|test|docs|chore/{ì´ìŠˆë²ˆí˜¸}-{ìš”ì•½}` â†’ `develop` â†’ `main`
 - **ì»¤ë°‹ ë©”ì‹œì§€**: `Gitmojiíƒ€ì…(scope): ì„¤ëª…` (ì˜ˆ: `âœ¨feat: ë¡œê·¸ì¸ API ì¶”ê°€`)
 - **IDE í¬ë§¤í„°**: `config/checkstyle/intellij-formatter.xml` ì ìš© ê¶Œì¥ (`.editorconfig` ìë™ ì¸ì‹)
+
+- **ºê·£Ä¡ º¸È£**: \main\¡¤\develop\ Á÷Á¢ Çª½Ã¡¤»èÁ¦ ±İÁö, PR ¹× ÇÊ¼ö CI Ã¼Å© Åë°ú ÈÄ ¸ÓÁö
