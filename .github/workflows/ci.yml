@@ -1,0 +1,165 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+jobs:
+  build-and-test:
+    name: build-and-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+    outputs:
+      coverage: ${{ steps.report.outputs.coverage }}
+      skipped: ${{ steps.filter.outputs.skip }}
+    steps:
+      - name: 저장소 체크아웃
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: 문서 전용 변경 여부 확인
+        id: filter
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          BASE_SHA="${{ github.event.pull_request.base.sha }}"
+          HEAD_SHA="${{ github.event.pull_request.head.sha }}"
+          CHANGED=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
+
+          if [ -z "$CHANGED" ]; then
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          NON_DOCS=$(echo "$CHANGED" | grep -Ev '(^docs/|\.md$|^\.github/ISSUE_TEMPLATE/|^\.github/PULL_REQUEST_TEMPLATE\.md$)' || true)
+          if [ -z "$NON_DOCS" ]; then
+            echo "📝 문서 변경만 감지되어 빌드·테스트를 생략합니다."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: JDK 17 설정
+        if: steps.filter.outputs.skip != 'true'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Gradle 캐시 설정
+        if: steps.filter.outputs.skip != 'true'
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Checkstyle · 테스트 · JaCoCo 실행
+        id: gradle
+        if: steps.filter.outputs.skip != 'true'
+        run: |
+          chmod +x gradlew
+          set +e
+          ./gradlew checkstyleMain checkstyleTest test jacocoTestReport --continue --no-daemon
+          EXIT_CODE=$?
+          set -e
+          echo "exit_code=$EXIT_CODE" >> "$GITHUB_OUTPUT"
+
+      - name: 테스트 · 커버리지 · Checkstyle 리포트 생성
+        id: report
+        if: steps.filter.outputs.skip != 'true'
+        env:
+          GRADLE_EXIT: ${{ steps.gradle.outputs.exit_code }}
+          REPORT_FILE: build/ci-report.md
+        run: python3 .github/scripts/ci_report.py
+
+      - name: PR 리포트 댓글 등록 또는 갱신
+        if: github.event_name == 'pull_request' && steps.filter.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          EXISTING_ID=$(gh api "repos/${REPO}/issues/${PR_NUMBER}/comments" \
+            --jq '.[] | select(.body | contains("<!-- mopl-ci-report -->")) | .id' | head -n 1)
+
+          if [ -n "$EXISTING_ID" ]; then
+            gh api --method PATCH "repos/${REPO}/issues/comments/${EXISTING_ID}" \
+              -F body=@build/ci-report.md >/dev/null
+            echo "🔄 기존 CI 리포트 댓글을 갱신했습니다 (#${EXISTING_ID})"
+          else
+            gh pr comment "$PR_NUMBER" --repo "$REPO" --body-file build/ci-report.md
+            echo "💬 새 CI 리포트 댓글을 작성했습니다"
+          fi
+
+      - name: 빌드 결과 반영
+        if: steps.filter.outputs.skip != 'true' && steps.gradle.outputs.exit_code != '0'
+        run: |
+          echo "❌ Checkstyle 또는 테스트가 실패했습니다. 위 리포트를 확인해주세요."
+          exit 1
+
+  update-badges:
+    name: update-badges
+    needs: build-and-test
+    if: >-
+      github.event_name == 'push' &&
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop') &&
+      needs.build-and-test.outputs.coverage != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: 저장소 체크아웃
+        uses: actions/checkout@v6
+
+      - name: 커버리지 배지 생성
+        env:
+          BRANCH_NAME: ${{ github.ref_name }}
+          COVERAGE: ${{ needs.build-and-test.outputs.coverage }}
+        run: |
+          mkdir -p /tmp/badges
+          python3 .github/scripts/generate_badge.py \
+            "$COVERAGE" \
+            "/tmp/badges/coverage-${BRANCH_NAME}.svg" \
+            "/tmp/badges/coverage-${BRANCH_NAME}.json"
+
+      - name: badges 브랜치 업데이트
+        env:
+          BRANCH_NAME: ${{ github.ref_name }}
+          COVERAGE: ${{ needs.build-and-test.outputs.coverage }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if git ls-remote --exit-code --heads origin badges >/dev/null 2>&1; then
+            git fetch origin badges
+            git checkout -B badges origin/badges
+          else
+            git checkout --orphan badges
+            git rm -rf . >/dev/null 2>&1 || true
+          fi
+
+          cp "/tmp/badges/coverage-${BRANCH_NAME}.svg" "./coverage-${BRANCH_NAME}.svg"
+          cp "/tmp/badges/coverage-${BRANCH_NAME}.json" "./coverage-${BRANCH_NAME}.json"
+
+          git add "coverage-${BRANCH_NAME}.svg" "coverage-${BRANCH_NAME}.json"
+          if git diff --cached --quiet; then
+            echo "ℹ️ 배지 변경사항이 없습니다."
+            exit 0
+          fi
+
+          git commit --no-verify -m "🔧chore: update ${BRANCH_NAME} coverage badge (${COVERAGE}%)"
+          git push origin badges
+          echo "✅ badges 브랜치 업데이트 완료 (${BRANCH_NAME}: ${COVERAGE}%)"

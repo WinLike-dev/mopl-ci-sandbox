@@ -3,6 +3,7 @@ plugins {
     id 'org.springframework.boot' version '4.2.0'
     id 'io.spring.dependency-management' version '1.1.7'
     id 'checkstyle'
+    id 'jacoco'
 }
 
 group = 'com.sprint'
@@ -76,7 +77,11 @@ dependencies {
     // 임시 비밀번호 메일
     // 캐시
 
+    // 로컬 개발 환경 (Docker Compose 자동 실행)
+    developmentOnly 'org.springframework.boot:spring-boot-docker-compose'
+
     // Test
+    testRuntimeOnly 'com.h2database:h2'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
@@ -87,8 +92,47 @@ checkstyle {
     toolVersion = "12.3.0"
 }
 
+def jacocoExcludes = [
+    '**/MoplApplication.class',
+    '**/Q*.class',
+    '**/*MapperImpl.class'
+]
+
 tasks.named('test') {
     useJUnitPlatform()
+    systemProperty 'spring.profiles.active', 'test'
+    finalizedBy tasks.named('jacocoTestReport')
+}
+
+tasks.named('jacocoTestReport') {
+    dependsOn tasks.named('test')
+    reports {
+        xml.required = true
+        html.required = true
+    }
+    classDirectories.setFrom(
+        files(classDirectories.files.collect {
+            fileTree(dir: it, exclude: jacocoExcludes)
+        })
+    )
+}
+
+tasks.named('jacocoTestCoverageVerification') {
+    dependsOn tasks.named('jacocoTestReport')
+    classDirectories.setFrom(
+        files(classDirectories.files.collect {
+            fileTree(dir: it, exclude: jacocoExcludes)
+        })
+    )
+    violationRules {
+        rule {
+            limit {
+                counter = 'LINE'
+                value = 'COVEREDRATIO'
+                minimum = 0.80
+            }
+        }
+    }
 }
 
 

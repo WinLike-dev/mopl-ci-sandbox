@@ -1,0 +1,25 @@
+spring:
+  docker:
+    compose:
+      enabled: true
+      lifecycle-management: start-only
+      skip:
+        in-tests: true
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:mopl}
+    username: ${POSTGRES_USER:mopl}
+    password: ${POSTGRES_PASSWORD:mopl}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    properties:
+      hibernate:
+        format_sql: true
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+  batch:
+    jdbc:
+      initialize-schema: always

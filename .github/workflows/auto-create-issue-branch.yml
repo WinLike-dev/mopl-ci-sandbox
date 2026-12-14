@@ -1,24 +1,29 @@
 name: 이슈 생성 시 브랜치 자동 생성
+
 on:
   issues:
     types: [opened]
-env:
-  LC_ALL: C.UTF-8
-  ISSUE_NUMBER: ${{ github.event.issue.number }}
-  ISSUE_TITLE: ${{ github.event.issue.title }}
 
+permissions:
+  contents: write
+  issues: write
 
 jobs:
   create-branch:
     runs-on: ubuntu-latest
+    timeout-minutes: 3
     steps:
       - name: 저장소 체크아웃
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
-          token: ${{ secrets.TOKEN }}
           ref: develop
 
       - name: 브랜치 생성 및 푸시
+        id: branch
+        env:
+          LC_ALL: C.UTF-8
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
         run: |
           if [[ "$ISSUE_TITLE" =~ ^\[([a-zA-Z]+)\][[:space:]]*(.*)$ ]]; then
             TYPE="${BASH_REMATCH[1],,}"
@@ -27,6 +32,7 @@ jobs:
             echo "🔴 제목이 [타입] 형식이 아니라서 브랜치를 생성하지 않습니다."
             exit 0
           fi
+
           case "$TYPE" in
             feat|fix|refactor|test|docs|chore) ;;
             *) echo "🟠 모르는 타입: $TYPE"; exit 0 ;;
@@ -34,10 +40,33 @@ jobs:
 
           CLEAN="${TITLE// /-}"
           CLEAN="${CLEAN//[^a-zA-Z0-9가-힣_-]/}"
+          CLEAN="$(echo "$CLEAN" | sed -E 's/-+/-/g; s/^-+//; s/-+$//')"
           CLEAN="${CLEAN:0:60}"
+          if [[ -z "$CLEAN" ]]; then
+            CLEAN="work"
+          fi
 
           BRANCH_NAME="${TYPE}/${ISSUE_NUMBER}-${CLEAN}"
 
+          if git ls-remote --exit-code --heads origin "$BRANCH_NAME" >/dev/null 2>&1; then
+            echo "ℹ️ 이미 존재하는 브랜치입니다: $BRANCH_NAME"
+            exit 0
+          fi
+
           git checkout -b "$BRANCH_NAME"
           git push origin "$BRANCH_NAME"
+          echo "created=true" >> "$GITHUB_OUTPUT"
+          echo "name=$BRANCH_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: 이슈에 브랜치 안내 댓글 작성
+        if: steps.branch.outputs.created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          BRANCH_NAME: ${{ steps.branch.outputs.name }}
+          REPO: ${{ github.repository }}
+        run: |
+          BODY=$(printf '🌿 작업 브랜치가 생성되었습니다: `%s`\n\n```bash\ngit fetch origin && git checkout %s\n```\n' "$BRANCH_NAME" "$BRANCH_NAME")
+          gh issue comment "$ISSUE_NUMBER" --repo "$REPO" --body "$BODY"
+
 

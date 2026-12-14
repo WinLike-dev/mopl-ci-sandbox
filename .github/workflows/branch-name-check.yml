@@ -4,9 +4,13 @@ on:
   pull_request:
     branches: [develop]
 
+permissions: {}
+
 jobs:
   branch-name-check:
+    name: branch-name-check
     runs-on: ubuntu-latest
+    timeout-minutes: 2
     steps:
       - name: 브랜치 이름 형식 확인
         env:

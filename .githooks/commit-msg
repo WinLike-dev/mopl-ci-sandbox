@@ -6,7 +6,7 @@ case "$msg" in
   Merge*|Revert*) exit 0 ;;   # Git이 자동으로 생성하는 메시지는 통과
 esac
 
-if ! echo "$msg" | grep -Eq '^[^[:alnum:][:space:]]+(feat|fix|refactor|test|docs|chore)(\([a-z0-9-]+\))?: .+'; then
+if ! echo "$msg" | LC_ALL=C grep -Eq '^[^[:alnum:][:space:]]+(feat|fix|refactor|test|docs|chore)(\([a-z0-9-]+\))?: .+'; then
   echo "❌ 커밋 메시지 규칙 위반: $msg"
   echo "형식: Gitmoji타입(scope): 설명"
   echo "타입: feat fix refactor test docs chore"

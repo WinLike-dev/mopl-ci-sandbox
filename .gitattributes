@@ -1,3 +1,6 @@
+* text=auto eol=lf
 /gradlew text eol=lf
+.githooks/* text eol=lf
+*.sh text eol=lf
 *.bat text eol=crlf
 *.jar binary
